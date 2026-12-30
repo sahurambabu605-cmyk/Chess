@@ -23,7 +23,7 @@
   .w { color:#fff; text-shadow:0 0 2px #000, 0 0 2px #000, 0 0 2px #000; }
   .b { color:#111; }
   #status { font-weight:600; min-height:1.4em; }
-  #moves { max-width:560px; color:#aaa; overflow-wrap:anywhere; }
+  #moves { max-width:560px; color:#aaa; white-space:pre-line; line-height:1.6; }
 </style>
 </head>
 <body>
@@ -130,8 +130,20 @@ function render() {
     computerTurn() ? 'Computer is thinking…' :
     `${side} to move${king >= 0 ? ' (check)' : ''}`;
   $('moves').textContent = played.map((m, i) =>
-    (i % 2 ? '' : `${i / 2 + 1}. `) + NAME(m.from) + '-' + NAME(m.to) +
-    (m.promo ? '=' + m.promo.toUpperCase() : '')).join(' ');
+    (i % 2 ? '' : `${i / 2 + 1}. `) + describe(m, states[i])).reduce((lines, text, i) => {
+      if (i % 2) lines[lines.length - 1] += ', ' + text; else lines.push(text);
+      return lines;
+    }, []).join('\n');
+}
+
+// Writes a move in words, for example "Pawn e2 to e4".
+function describe(m, before) {
+  const WORD = { k:'King', q:'Queen', r:'Rook', b:'Bishop', n:'Knight', p:'Pawn' };
+  let text = `${WORD[before.board[m.from].toLowerCase()]} ${NAME(m.from)} to ${NAME(m.to)}`;
+  if (before.board[m.to] || m.enPassant) text += ' (capture)';
+  if (m.castle) text += ' (castle)';
+  if (m.promo) text += ` (becomes ${WORD[m.promo]})`;
+  return text;
 }
 
 $('new').onclick = reset;
