@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2D Chess</title>
+<style>
+  body { margin:0; padding:16px; font-family:system-ui,sans-serif; background:#1f2328; color:#eee;
+         display:flex; flex-direction:column; align-items:center; gap:12px; }
+  h1 { margin:0; font-size:1.5rem; }
+  .bar { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; }
+  button, select { font-size:1rem; padding:6px 12px; border-radius:6px; border:0; cursor:pointer; }
+  #board { --size:min(92vw, 70vh, 560px); width:var(--size); height:var(--size); display:grid;
+           grid-template:repeat(8,1fr) / repeat(8,1fr); border:4px solid #555; }
+  .sq { position:relative; display:flex; align-items:center; justify-content:center; padding:0;
+        border:0; border-radius:0; font-size:calc(var(--size) / 10); line-height:1; }
+  .light { background:#eeeed2; } .dark { background:#769656; }
+  .last { box-shadow:inset 0 0 0 100px rgba(255,235,60,.4); }
+  .sel { box-shadow:inset 0 0 0 4px #1565c0; }
+  .check { background:#e5534b; }
+  .move::after { content:""; position:absolute; width:28%; height:28%; border-radius:50%;
+                 background:rgba(0,0,0,.3); }
+  .w { color:#fff; text-shadow:0 0 2px #000, 0 0 2px #000, 0 0 2px #000; }
+  .b { color:#111; }
+  #status { font-weight:600; min-height:1.4em; }
+  #moves { max-width:560px; color:#aaa; overflow-wrap:anywhere; }
+</style>
+</head>
+<body>
+<h1>2D Chess</h1>
+<div class="bar">
+  <select id="mode" aria-label="Game mode">
+    <option value="1">Vs computer (easy)</option>
+    <option value="2" selected>Vs computer (medium)</option>
+    <option value="3">Vs computer (hard)</option>
+    <option value="0">Two players</option>
+  </select>
+  <button id="new">New game</button>
+  <button id="undo">Undo</button>
+  <button id="flip">Flip board</button>
+</div>
+<div id="status" role="status"></div>
+<div id="board"></div>
+<div class="bar" id="promo" hidden></div>
+<div id="moves"></div>
+<script src="engine.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+// U+FE0E keeps the pawn from being drawn as an emoji on phones.
+const GLYPH = { k:'♚', q:'♛', r:'♜', b:'♝', n:'♞', p:'♟\uFE0E' };
+const NAME = i => 'abcdefgh'[i % 8] + (8 - (i >> 3));
+let states, keys, played, selected, flipped = false, timer;
+
+const current = () => states[states.length - 1];
+const depth = () => +$('mode').value;
+const computerTurn = () => depth() > 0 && current().turn === 'b';
+const result = () => Chess.status(current(), keys);
+
+function reset() {
+  clearTimeout(timer);
+  states = [Chess.parse()]; keys = [Chess.key(states[0])]; played = []; selected = null;
+  $('promo').hidden = true;
+  render();
+}
+
+function play(m) {
+  const next = Chess.apply(current(), m);
+  states.push(next); keys.push(Chess.key(next)); played.push(m); selected = null;
+  $('promo').hidden = true;
+  render();
+  schedule();
+}
+
+function schedule() {
+  clearTimeout(timer);
+  if (computerTurn() && !result())
+    timer = setTimeout(() => play(Chess.bestMove(current(), depth(), keys)), 250);
+}
+
+function click(i) {
+  if (computerTurn() || result()) return;
+  const s = current();
+  const moves = Chess.legalMoves(s).filter(m => m.from === selected && m.to === i);
+  if (moves.length > 1) return choosePromotion(moves);
+  if (moves.length === 1) return play(moves[0]);
+  selected = s.board[i] && Chess.colorOf(s.board[i]) === s.turn ? i : null;
+  $('promo').hidden = true;
+  render();
+}
+
+function choosePromotion(moves) {
+  $('promo').replaceChildren(...moves.map(m => {
+    const b = document.createElement('button');
+    b.textContent = 'Promote to ' + { q:'queen', r:'rook', b:'bishop', n:'knight' }[m.promo];
+    b.onclick = () => play(m);
+    return b;
+  }));
+  $('promo').hidden = false;
+}
+
+function render() {
+  const s = current(), last = played[played.length - 1], end = result();
+  const targets = selected === null ? [] :
+    Chess.legalMoves(s).filter(m => m.from === selected).map(m => m.to);
+  const king = Chess.inCheck(s) ? s.board.indexOf(s.turn === 'w' ? 'K' : 'k') : -1;
+  const squares = [];
+  for (let n = 0; n < 64; n++) {
+    const i = flipped ? 63 - n : n, p = s.board[i];
+    const el = document.createElement('button');
+    el.className = 'sq ' + (((i >> 3) + i) % 2 ? 'dark' : 'light');
+    if (last && (last.from === i || last.to === i)) el.classList.add('last');
+    if (selected === i) el.classList.add('sel');
+    if (targets.includes(i)) el.classList.add('move');
+    if (king === i) el.classList.add('check');
+    if (p) {
+      const piece = document.createElement('span');
+      piece.className = Chess.colorOf(p);
+      piece.textContent = GLYPH[p.toLowerCase()];
+      el.append(piece);
+    }
+    el.setAttribute('aria-label', NAME(i) + (p ? ' ' + Chess.colorOf(p) + p.toLowerCase() : ''));
+    el.onclick = () => click(i);
+    squares.push(el);
+  }
+  $('board').replaceChildren(...squares);
+  const side = s.turn === 'w' ? 'White' : 'Black';
+  $('status').textContent =
+    end === 'checkmate' ? `Checkmate: ${s.turn === 'w' ? 'Black' : 'White'} wins` :
+    end ? `Draw: ${end}` :
+    computerTurn() ? 'Computer is thinking…' :
+    `${side} to move${king >= 0 ? ' (check)' : ''}`;
+  $('moves').textContent = played.map((m, i) =>
+    (i % 2 ? '' : `${i / 2 + 1}. `) + NAME(m.from) + '-' + NAME(m.to) +
+    (m.promo ? '=' + m.promo.toUpperCase() : '')).join(' ');
+}
+
+$('new').onclick = reset;
+$('flip').onclick = () => { flipped = !flipped; render(); };
+$('mode').onchange = () => { selected = null; render(); schedule(); };
+$('undo').onclick = () => {
+  if (states.length === 1) return;
+  clearTimeout(timer);
+  do { states.pop(); keys.pop(); played.pop(); }
+  while (depth() > 0 && current().turn === 'b' && states.length > 1);
+  selected = null; $('promo').hidden = true;
+  render();
+};
+reset();
+</script>
+</body>
+</html>
